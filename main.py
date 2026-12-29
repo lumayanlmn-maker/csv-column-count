@@ -15,20 +15,20 @@ def count_fields(line: bytes) -> int:
     # flag is off is a field boundary. Only , and " matter; every
     # other byte (UTF-8, BOM, NUL, controls) is inert.
     fields = 1
-    in_quotes = False
-    skip_next = False
+    in_quotes = False  # reset for every line; LF ends the state
+    skip_doubled_quote = False
     # Regex finds only the two meaningful bytes at C speed, so a line
     # of any length costs one Python step per comma/quote, not per byte.
     for m in SPECIAL.finditer(line):
-        if skip_next:
-            skip_next = False
+        if skip_doubled_quote:
+            skip_doubled_quote = False
             continue
         ch = m.group()
         if ch == b'"':
             if in_quotes and line[m.end():m.end() + 1] == b'"':
                 # Doubled quote inside quotes: literal, flag stays on.
                 # The next match is that second quote; skip it.
-                skip_next = True
+                skip_doubled_quote = True
             else:
                 in_quotes = not in_quotes
         elif not in_quotes:
@@ -39,6 +39,12 @@ def count_fields(line: bytes) -> int:
 def solve_bytes(raw: bytes) -> bytes:
     if not raw:
         return b""
+    # A line ends at an LF and nowhere else: CR never appears, and
+    # VT/FF/U+0085/U+2028/U+2029 are ordinary line content, so split
+    # on the LF byte only (never splitlines). The quote flag is
+    # per-line state: count_fields starts it off for every line, so
+    # an unclosed quote never carries into the next line -- this is
+    # not multiline CSV.
     lines = raw.split(b"\n")
     # Every line ends with LF and no further line follows the last LF,
     # so a trailing empty piece after the final LF is not a line.
@@ -56,7 +62,9 @@ def solve() -> None:
     in_dir = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     try:
-        names = [n for n in os.listdir(in_dir) if n.endswith(".in")]
+        # Sorted so the choice is deterministic across the two runs;
+        # the brief guarantees exactly one .in file in /input.
+        names = sorted(n for n in os.listdir(in_dir) if n.endswith(".in"))
     except OSError:
         names = []
     if names:
